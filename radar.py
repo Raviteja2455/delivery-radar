@@ -4,6 +4,7 @@
   python radar.py update                  fetch missing trading days from NSE, then rebuild docs/data.json
   python radar.py update --source-dir D   read the NSE files from folder D instead (offline testing)
   python radar.py build                   rebuild docs/data.json from the stored history only
+  python radar.py ready                   exit 0 if tonight's files (incl. FII/DII and participant OI) are all in
 
 Data comes from NSE's public end-of-day files: security-wise delivery (sec_bhavdata_full),
 the F&O bhavcopy, index closes, bulk/block deals, participant-wise F&O open interest and the
@@ -2336,14 +2337,33 @@ def build(make_picks=False):
           + (f"open picks: {', '.join(p['s'] for p in held)}" if held else "no open research pick"))
 
 
+def ready(today=None):
+    """Whether tonight's files are all stored: delivery, F&O, index closes, participant OI with the FII row,
+    and the FII/DII cash figures. The nightly job keeps re-running the update until this is true, so the
+    FII activity is published the same evening instead of waiting for GitHub's next scheduled start."""
+    today = today or datetime.now(IST).date()
+    iso = today.isoformat()
+    if today.weekday() >= 5:
+        print(f"{iso} is a weekend; nothing to wait for.")
+        return True
+    have = {k: (DATA / k / f"{iso}.json").exists() for k in ("eq", "fo", "idx")}
+    have["part"] = "FII" in jload(DATA / "part" / f"{iso}.json", {})
+    have["fiidii"] = iso in jload(DATA / "fiidii.json", {})
+    lacking = [k for k, v in have.items() if not v]
+    print(f"{iso}: " + ("all files in" if not lacking else "still waiting for " + ", ".join(lacking)))
+    return not lacking
+
+
 def main():
     ap = argparse.ArgumentParser(description="Delivery Radar")
-    ap.add_argument("command", choices=["update", "build"])
+    ap.add_argument("command", choices=["update", "build", "ready"])
     ap.add_argument("--source-dir", help="read NSE files from this folder instead of nseindia.com")
     ap.add_argument("--today", help="treat this date (YYYY-MM-DD) as today; for testing")
     a = ap.parse_args()
     if a.command == "build":
         build()
+    elif a.command == "ready":
+        sys.exit(0 if ready(date.fromisoformat(a.today) if a.today else None) else 1)
     else:
         today = date.fromisoformat(a.today) if a.today else None
         update(Source(a.source_dir), today)

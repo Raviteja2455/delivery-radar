@@ -22,8 +22,12 @@ It refreshes itself every weekday night from NSE's public end-of-day files, usin
    the next one carries on.
 5. **Open the app** at `https://<your-github-username>.github.io/delivery-radar/` and add it to your home screen.
 
-After that it runs by itself at about 9:40 PM IST, Monday to Friday, with a catch-up run at about 11:10 PM for evenings
-when NSE publishes late. GitHub can start scheduled jobs 5–30 minutes late, so expect fresh data by roughly 10 PM.
+After that it runs by itself every weekday evening. GitHub often starts scheduled jobs late (30–60 minutes is usual,
+and on some nights many hours), so the job starts early, at 6:43 PM IST, and checks NSE every 10 minutes until all of
+tonight's files are in, including the FII/DII figures and participant-wise OI, then publishes at once, usually between
+8 and 9 PM. It stops waiting at 11:35 PM and publishes whatever has arrived, so the app is current by 11:40 PM at the
+latest. Backup starts at 7:43, 8:43, 9:43 and 10:43 PM cover a night when GitHub drops the first one; a backup that
+finds tonight's data already saved finishes in a minute. `python radar.py ready` shows what is still missing.
 
 Changes to the page itself (`docs/index.html`) are published within a minute or two by the *Publish app page* job.
 

@@ -1,13 +1,16 @@
 name: Nightly NSE update
 
-# NSE publishes its end-of-day files by early evening. GitHub runs scheduled jobs in UTC
-# and can start them 5-30 minutes late, so the main run is set for 21:37 IST to be ready
-# around 10 PM, with a catch-up run at 23:07 IST for evenings when NSE is late.
+# GitHub's scheduler often starts jobs late (usually 30-60 minutes, and on some nights by many hours),
+# so the job no longer depends on starting at the right minute. It starts early, at 18:43 IST, and
+# re-checks NSE every 10 minutes until tonight's files are all in, including the FII/DII figures
+# and participant-wise OI, then publishes at once. It stops waiting at 23:35 IST and publishes
+# whatever has arrived, so the app is up to date by 11:40 PM at the latest. The hourly backup starts
+# (19:43-22:43 IST) cover a night when GitHub drops the first one; a run that finds tonight's data
+# already saved finishes in about a minute.
 on:
   schedule:
-    - cron: "7 16 * * 1-5"    # 21:37 IST, Monday to Friday
-    - cron: "37 17 * * 1-5"   # 23:07 IST catch-up
-  workflow_dispatch: {}       # "Run workflow" button in the Actions tab
+    - cron: "13 13-17 * * 1-5"   # 18:43, 19:43, 20:43, 21:43, 22:43 IST, Monday to Friday
+  workflow_dispatch: {}          # "Run workflow" button in the Actions tab
 
 permissions:
   contents: write   # save the day's data back to the repository
@@ -21,7 +24,7 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 330
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -35,8 +38,20 @@ jobs:
       - name: Install
         run: pip install -r requirements.txt
 
-      - name: Fetch NSE files and rebuild the app data
-        run: python radar.py update
+      - name: Fetch NSE files and rebuild the app data (waits for tonight's files until 23:35 IST)
+        run: |
+          while true; do
+            if python radar.py update; then last=ok; else last=failed; echo "This pass failed; trying again on the next one."; fi
+            if python radar.py ready; then break; fi
+            now=$(TZ=Asia/Kolkata date +%H%M)
+            if [ "$now" -lt 1700 ] || [ "$now" -ge 2335 ]; then
+              echo "Not waiting any longer; publishing what has arrived."
+              break
+            fi
+            echo "Checking NSE again in 10 minutes."
+            sleep 600
+          done
+          echo "LAST_PASS=$last" >> "$GITHUB_ENV"
 
       - name: Save the new data
         run: |
@@ -47,6 +62,7 @@ jobs:
             echo "No new data."
           else
             git commit -m "NSE data, $(TZ=Asia/Kolkata date '+%d %b %Y %H:%M IST')"
+            git pull --rebase   # the job may have waited hours; take any change pushed meanwhile
             git push
           fi
 
@@ -58,3 +74,9 @@ jobs:
 
       - id: deploy
         uses: actions/deploy-pages@v4
+
+      - name: Report a failed fetch
+        if: env.LAST_PASS == 'failed'
+        run: |
+          echo "The last NSE fetch failed (see the step above); whatever arrived earlier has been published."
+          exit 1
